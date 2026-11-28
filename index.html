@@ -214,10 +214,11 @@
   }
   async function saveRecord(record,contact) {
     const response=await fetch(`${SUPABASE_URL}/rest/v1/rpc/submit_experiment_session`,{
-      method:'POST',headers:{'Content-Type':'application/json','apikey':SUPABASE_PUBLISHABLE_KEY,'Authorization':'Bearer '+SUPABASE_PUBLISHABLE_KEY,'Prefer':'return=minimal'},
+      method:'POST',headers:{'Content-Type':'application/json','apikey':SUPABASE_PUBLISHABLE_KEY,'Authorization':'Bearer '+SUPABASE_PUBLISHABLE_KEY},
       body:JSON.stringify({payload:submissionPayload(record,contact)})
     });
     if(!response.ok){let detail='';try{detail=await response.text();}catch(_){};console.error('Supabase session save failed',response.status,detail);throw new Error(/already (been )?used|already exists|duplicate key/i.test(detail)?'This participant ID has already been used. Please use a different ID.':`The database did not accept this session (HTTP ${response.status}). Keep this page open and retry or contact the researcher.`);}
+    try{const data=await response.json();return data&&data.participant_id?data.participant_id:null;}catch(_){return null;}
   }
   function shuffle(array) {
     const a=[...array];
@@ -240,19 +241,14 @@
     const pool=shuffle(sequence.filter(x=>!x.target));let p=0;
     return sequence.map(x=>x.target?x:pool[p++]);
   }
-  function generateParticipantId() {
-    return 'P-'+crypto.randomUUID().replace(/-/g,'').slice(0,8).toUpperCase();
-  }
-  function getOrder(id) {
-    const n=parseInt(id.slice(-1),16);
-    return (Number.isNaN(n)?1:n)%2===1?['low','high']:['high','low'];
+  function getOrder() {
+    return Math.random()<0.5?['low','high']:['high','low'];
   }
   function startPractice() {
     const age=Number($('age').value),course=$('course').value.trim(),gender=$('gender').value,email=$('email').value.trim();
     if(!Number.isInteger(age)||age<18||age>100||!course||!gender||!email||!$('consent').checked){alert('Please complete all participant fields and tick the consent box. Participants must be 18 or older.');return;}
     if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)){alert('Please enter a valid email address.');return;}
-    const pid=generateParticipantId();
-    participant={participantId:pid,age,course,gender,email};order=getOrder(pid);orderIndex=0;conditionResults={};practiceMode=true;
+    participant={participantId:'AUTO',age,course,gender,email};order=getOrder();orderIndex=0;conditionResults={};practiceMode=true;
     trials=[{shape:'circle',color:'#c96957',colorName:'red',name:'red circle',target:false},{shape:'square',color:'#6a8f70',colorName:'green',name:'green square',target:false},{shape:'triangle',color:'#4776a8',colorName:'blue',name:'blue triangle',target:true},{shape:'triangle',color:'#c39b43',colorName:'gold',name:'gold triangle',target:false}];
     trialIndex=0;$('roundTag').textContent='Practice';$('instructionTitle').textContent='Practice round';
     $('instructionText').textContent='Try the rules: press F for circles, J for squares, and K for triangles. Whenever the central shape is a blue triangle, also press 1.';
@@ -314,14 +310,18 @@
   }
   async function submitPending(){
     $('saveStatus').textContent='Saving your session to the study database…';$('retrySave').classList.add('hidden');$('retrySave').disabled=true;$('newParticipant').disabled=true;
-    try{await saveRecord(pendingSubmission.record,pendingSubmission.contact);$('saveStatus').textContent='Your session was saved to the study database.';$('newParticipant').disabled=false;}
+    try{
+      const assignedId=await saveRecord(pendingSubmission.record,pendingSubmission.contact);
+      if(assignedId){pendingSubmission.record.participantId=assignedId;pendingSubmission.contact.participantId=assignedId;if($('assignedPid'))$('assignedPid').textContent=assignedId;}
+      $('saveStatus').textContent='Your session was saved to the study database.';$('newParticipant').disabled=false;
+    }
     catch(err){$('saveStatus').textContent=`${err.message} Keep this page open and retry before leaving.`;$('retrySave').classList.remove('hidden');$('retrySave').disabled=false;}
   }
   async function finishSession(){
     const low=conditionResults.low_summary,high=conditionResults.high_summary;
     const record={participantId:participant.participantId,age:participant.age,course:participant.course,gender:participant.gender,order:[...order],conditions:{low,high},trialData:{low:conditionResults.low,high:conditionResults.high},completedAt:new Date().toISOString()};
     pendingSubmission={submissionId:crypto.randomUUID(),record,contact:{participantId:participant.participantId,email:participant.email}};
-    $('scoreSummary').innerHTML=`<div class="scorebox"><span class="muted">Participant ID</span><strong>${participant.participantId}</strong><span class="small muted">Assigned automatically</span></div><div class="scorebox"><span class="muted">Low-distraction shape accuracy</span><strong>${low.mainAccuracy}%</strong><span class="small muted">Average RT: ${low.averageRT||'—'} s</span></div><div class="scorebox"><span class="muted">High-distraction shape accuracy</span><strong>${high.mainAccuracy}%</strong><span class="small muted">Average RT: ${high.averageRT||'—'} s</span></div><div class="scorebox"><span class="muted">Prospective memory</span><strong>${low.pmHits+high.pmHits} hits · ${low.pmMisses+high.pmMisses} misses</strong><span class="small muted">False alarms: ${low.falseAlarms+high.falseAlarms}</span></div>`;
+    $('scoreSummary').innerHTML=`<div class="scorebox"><span class="muted">Participant ID</span><strong id="assignedPid">Assigning…</strong><span class="small muted">Assigned automatically</span></div><div class="scorebox"><span class="muted">Low-distraction shape accuracy</span><strong>${low.mainAccuracy}%</strong><span class="small muted">Average RT: ${low.averageRT||'—'} s</span></div><div class="scorebox"><span class="muted">High-distraction shape accuracy</span><strong>${high.mainAccuracy}%</strong><span class="small muted">Average RT: ${high.averageRT||'—'} s</span></div><div class="scorebox"><span class="muted">Prospective memory</span><strong>${low.pmHits+high.pmHits} hits · ${low.pmMisses+high.pmMisses} misses</strong><span class="small muted">False alarms: ${low.falseAlarms+high.falseAlarms}</span></div>`;
     showScreen('finished');await submitPending();
   }
   function resetForNext(){

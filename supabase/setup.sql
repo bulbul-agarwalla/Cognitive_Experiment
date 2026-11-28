@@ -57,6 +57,9 @@ alter table public.trial_data enable row level security;
 revoke all on table public.participant_summaries, public.participant_contacts, public.trial_data from public, anon, authenticated;
 grant usage on schema public to anon;
 
+create sequence if not exists public.participant_id_seq start 1;
+revoke all on sequence public.participant_id_seq from public, anon, authenticated;
+
 create or replace function public.submit_experiment_session(payload jsonb)
 returns jsonb
 language plpgsql
@@ -84,10 +87,11 @@ begin
     raise exception using errcode = '22023', message = 'Invalid experiment submission.';
   end if;
 
-  v_id := payload->>'participant_id';
+  v_id := nullif(btrim(payload->>'participant_id'), '');
   v_submission_id := (payload->>'submission_id')::uuid;
   v_trials := payload->'trials';
-  if v_id is null or v_submission_id is null or char_length(v_id) not between 1 and 12
+  if v_submission_id is null
+     or (v_id is not null and v_id <> 'AUTO' and char_length(v_id) not between 1 and 12)
      or coalesce((payload->>'age')::integer, 0) not between 18 and 100
      or coalesce(payload->>'course','') = '' or char_length(payload->>'course') > 200
      or coalesce(payload->>'gender','') = '' or char_length(payload->>'gender') > 80
@@ -99,10 +103,15 @@ begin
 
   select participant_id into v_existing_id from public.participant_summaries where submission_id=v_submission_id;
   if found then
-    if v_existing_id=v_id then return pg_catalog.jsonb_build_object('saved',true,'participant_id',v_id,'already_saved',true); end if;
-    raise exception using errcode='22023',message='Invalid submission ID.';
+    return pg_catalog.jsonb_build_object('saved',true,'participant_id',v_existing_id,'already_saved',true);
   end if;
-  if exists(select 1 from public.participant_summaries where pg_catalog.lower(participant_id)=pg_catalog.lower(v_id)) then
+
+  if v_id is null or v_id = 'AUTO' then
+    loop
+      v_id := pg_catalog.lpad(pg_catalog.nextval('public.participant_id_seq')::text, 2, '0');
+      exit when not exists (select 1 from public.participant_summaries where pg_catalog.lower(participant_id)=pg_catalog.lower(v_id));
+    end loop;
+  elsif exists(select 1 from public.participant_summaries where pg_catalog.lower(participant_id)=pg_catalog.lower(v_id)) then
     raise exception using errcode='23505',message='This participant ID has already been used. Please choose a different ID.';
   end if;
 
