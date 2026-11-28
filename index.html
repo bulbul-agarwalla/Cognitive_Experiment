@@ -50,7 +50,12 @@
   .checkbox { display:flex; gap:9px; align-items:flex-start; font-weight:400; font-size:14px; }
   .checkbox input { width:auto; margin-top:4px; }
   .admin { margin-top:18px; border-top:1px solid var(--line); padding-top:16px; }
-  @media (max-width:620px) { .grid,.rules,.score { grid-template-columns:1fr; } .card { padding:18px; } .stage { min-height:360px; } }
+  .keypad { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:10px; width:min(430px, 100%); margin-top:16px; }
+  .pad-btn { border:1px solid #cbd5e1; border-bottom:3px solid #94a3b8; background:#fff; color:var(--ink); border-radius:12px; padding:12px 8px; font-size:16px; font-weight:700; cursor:pointer; touch-action:manipulation; user-select:none; -webkit-tap-highlight-color:transparent; display:flex; flex-direction:column; align-items:center; gap:2px; }
+  .pad-btn span { font-size:11px; font-weight:500; color:var(--muted); }
+  .pad-btn:active, .pad-btn.active { transform:translateY(2px); border-bottom-width:1px; background:#edf1ef; border-color:var(--blue); }
+  .pad-btn.pm { background:#eef4f9; border-color:#9bb6d0; }
+  @media (max-width:620px) { .grid,.rules,.score { grid-template-columns:1fr; } .keypad { grid-template-columns:repeat(2,minmax(0,1fr)); } .card { padding:18px; } .stage { min-height:360px; } }
 </style>
 </head>
 <body>
@@ -62,11 +67,10 @@
     <div class="note"><strong>Participant task:</strong> Identify the shape shown in the centre of the screen. Also remember to press <strong>1</strong> whenever the central shape is a <strong>blue triangle</strong>, as well as the triangle key.</div>
     <h2 style="margin-top:22px">Participant details</h2>
     <div class="grid">
-      <div class="field"><label for="pid">Participant ID (e.g., P01)</label><input id="pid" placeholder="P01" maxlength="12" /></div>
       <div class="field"><label for="age">Age (18 or above)</label><input id="age" type="number" min="18" max="100" placeholder="19" /></div>
       <div class="field"><label for="course">Course / programme</label><input id="course" placeholder="BSc Psychology" /></div>
       <div class="field"><label for="gender">Gender</label><select id="gender"><option value="">Select</option><option>Female</option><option>Male</option><option>Non-binary</option><option>Prefer to self-describe</option><option>Prefer not to say</option></select></div>
-      <div class="field" style="grid-column:1/-1"><label for="email">Email address (kept separate from the analysis export)</label><input id="email" type="email" placeholder="participant@example.com" /></div>
+      <div class="field"><label for="email">Email address (kept separate from the analysis export)</label><input id="email" type="email" placeholder="participant@example.com" /></div>
     </div>
     <label class="checkbox"><input id="consent" type="checkbox" /> <span>I am 18 or older, I have read the task description, and I agree to take part voluntarily. I understand I can stop at any time.</span></label>
     <h2 style="margin-top:22px">Instructions</h2>
@@ -95,6 +99,12 @@
     <div class="stage">
       <div class="stage-top"><span id="conditionLabel">Condition</span><span id="trialLabel">Trial 1 of 30</span></div>
       <div id="stimulusArea" class="stimulus-area"><div id="fixation" class="fixation">+</div><div id="stimulus" class="hidden"></div></div>
+      <div class="keypad" id="keypad" aria-label="On-screen response keys">
+        <button type="button" class="pad-btn" data-key="f">F<span>Circle</span></button>
+        <button type="button" class="pad-btn" data-key="j">J<span>Square</span></button>
+        <button type="button" class="pad-btn" data-key="k">K<span>Triangle</span></button>
+        <button type="button" class="pad-btn pm" data-key="1">1<span>Blue triangle</span></button>
+      </div>
       <div class="live-help" id="liveHelp">Use F for a circle, J for a square, K for a triangle, and 1 for a blue triangle.</div>
       <div class="progress"><div id="progressBar"></div></div>
       <p class="muted small" id="keyStatus">Responses are recorded only while a shape is visible.</p>
@@ -230,14 +240,18 @@
     const pool=shuffle(sequence.filter(x=>!x.target));let p=0;
     return sequence.map(x=>x.target?x:pool[p++]);
   }
+  function generateParticipantId() {
+    return 'P-'+crypto.randomUUID().replace(/-/g,'').slice(0,8).toUpperCase();
+  }
   function getOrder(id) {
-    const m=id.match(/(\d+)$/),n=m?parseInt(m[1],10):1;
-    return n%2===1?['low','high']:['high','low'];
+    const n=parseInt(id.slice(-1),16);
+    return (Number.isNaN(n)?1:n)%2===1?['low','high']:['high','low'];
   }
   function startPractice() {
-    const pid=$('pid').value.trim(),age=Number($('age').value),course=$('course').value.trim(),gender=$('gender').value,email=$('email').value.trim();
-    if(!pid||!Number.isInteger(age)||age<18||age>100||!course||!gender||!email||!$('consent').checked){alert('Please complete all participant fields and tick the consent box. Participants must be 18 or older.');return;}
+    const age=Number($('age').value),course=$('course').value.trim(),gender=$('gender').value,email=$('email').value.trim();
+    if(!Number.isInteger(age)||age<18||age>100||!course||!gender||!email||!$('consent').checked){alert('Please complete all participant fields and tick the consent box. Participants must be 18 or older.');return;}
     if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)){alert('Please enter a valid email address.');return;}
+    const pid=generateParticipantId();
     participant={participantId:pid,age,course,gender,email};order=getOrder(pid);orderIndex=0;conditionResults={};practiceMode=true;
     trials=[{shape:'circle',color:'#c96957',colorName:'red',name:'red circle',target:false},{shape:'square',color:'#6a8f70',colorName:'green',name:'green square',target:false},{shape:'triangle',color:'#4776a8',colorName:'blue',name:'blue triangle',target:true},{shape:'triangle',color:'#c39b43',colorName:'gold',name:'gold triangle',target:false}];
     trialIndex=0;$('roundTag').textContent='Practice';$('instructionTitle').textContent='Practice round';
@@ -279,12 +293,15 @@
       },350);
     },1500);},450);
   }
-  function onKey(e){
-    if(!accepting)return;const k=e.key.toLowerCase();
-    if(['f','j','k','1'].includes(k))e.preventDefault();
-    const elapsed=Number(((performance.now()-trialStart)/1000).toFixed(3));
+  function recordKey(k){
+    if(!accepting)return;
+    const elapsed=Math.min(1.5,Math.max(0,Number(((performance.now()-trialStart)/1000).toFixed(3))));
     if(['f','j','k'].includes(k)&&mainResponse===null){mainResponse=k;mainRT=elapsed;}
     if(k==='1'&&pmRT===null)pmRT=elapsed;
+  }
+  function onKey(e){
+    const k=e.key.toLowerCase();
+    if(['f','j','k','1'].includes(k)){e.preventDefault();recordKey(k);}
   }
   function summarize(arr){
     const targets=arr.filter(x=>x.target).length,hits=arr.filter(x=>x.pmHit).length,falseAlarms=arr.filter(x=>x.falseAlarm).length,mainCorrect=arr.filter(x=>x.mainAccuracy).length;
@@ -304,15 +321,20 @@
     const low=conditionResults.low_summary,high=conditionResults.high_summary;
     const record={participantId:participant.participantId,age:participant.age,course:participant.course,gender:participant.gender,order:[...order],conditions:{low,high},trialData:{low:conditionResults.low,high:conditionResults.high},completedAt:new Date().toISOString()};
     pendingSubmission={submissionId:crypto.randomUUID(),record,contact:{participantId:participant.participantId,email:participant.email}};
-    $('scoreSummary').innerHTML=`<div class="scorebox"><span class="muted">Low-distraction shape accuracy</span><strong>${low.mainAccuracy}%</strong><span class="small muted">Average RT: ${low.averageRT||'—'} s</span></div><div class="scorebox"><span class="muted">High-distraction shape accuracy</span><strong>${high.mainAccuracy}%</strong><span class="small muted">Average RT: ${high.averageRT||'—'} s</span></div><div class="scorebox"><span class="muted">Prospective memory</span><strong>${low.pmHits+high.pmHits} hits · ${low.pmMisses+high.pmMisses} misses</strong><span class="small muted">False alarms: ${low.falseAlarms+high.falseAlarms}</span></div>`;
+    $('scoreSummary').innerHTML=`<div class="scorebox"><span class="muted">Participant ID</span><strong>${participant.participantId}</strong><span class="small muted">Assigned automatically</span></div><div class="scorebox"><span class="muted">Low-distraction shape accuracy</span><strong>${low.mainAccuracy}%</strong><span class="small muted">Average RT: ${low.averageRT||'—'} s</span></div><div class="scorebox"><span class="muted">High-distraction shape accuracy</span><strong>${high.mainAccuracy}%</strong><span class="small muted">Average RT: ${high.averageRT||'—'} s</span></div><div class="scorebox"><span class="muted">Prospective memory</span><strong>${low.pmHits+high.pmHits} hits · ${low.pmMisses+high.pmMisses} misses</strong><span class="small muted">False alarms: ${low.falseAlarms+high.falseAlarms}</span></div>`;
     showScreen('finished');await submitPending();
   }
   function resetForNext(){
     participant=null;order=[];conditionResults={};currentCondition='';trials=[];trialIndex=0;practiceMode=false;accepting=false;pendingSubmission=null;
-    ['pid','age','course','gender','email'].forEach(id=>$(id).value='');$('consent').checked=false;
+    ['age','course','gender','email'].forEach(id=>$(id).value='');$('consent').checked=false;
     $('liveHelp').textContent='Use F for a circle, J for a square, K for a triangle, and 1 for a blue triangle.';showScreen('intro');
   }
   document.addEventListener('keydown',onKey);
+  $('keypad').addEventListener('pointerdown',e=>{
+    const btn=e.target.closest('[data-key]');if(!btn)return;
+    e.preventDefault();btn.classList.add('active');setTimeout(()=>btn.classList.remove('active'),120);
+    recordKey(btn.dataset.key);
+  });
   $('startPractice').addEventListener('click',startPractice);$('beginRound').addEventListener('click',beginTrials);$('startActual').addEventListener('click',startActual);
   $('continueRound').addEventListener('click',beginCondition);$('newParticipant').addEventListener('click',resetForNext);
   $('downloadSessionSummary').addEventListener('click',downloadCurrentSessionSummary);$('downloadSessionTrials').addEventListener('click',downloadCurrentSessionTrials);$('retrySave').addEventListener('click',submitPending);
